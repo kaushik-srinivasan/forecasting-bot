@@ -1,0 +1,33 @@
+name: Watch for Metaculus credit applications
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 14 * * *" # daily ~9-10am New York
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check participation form
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORM: https://docs.google.com/forms/d/e/1FAIpQLSe6WHsp8nnKe-PXNWv4k0-lLNaEjtlJKL7jbCTHYp2FIEjh3g/viewform
+        run: |
+          html=$(curl -sL --max-time 60 "$FORM")
+          if ! echo "$html" | grep -q "FutureEval Participation"; then
+            echo "::error::Form page did not load as expected"; exit 1
+          fi
+          if echo "$html" | grep -q "Credit requests are now closed"; then
+            echo "Still closed."; exit 0
+          fi
+          open=$(gh issue list --state open --search "Metaculus credits are OPEN in:title" --json number --jq length)
+          if [ "$open" = "0" ]; then
+            gh issue create --title "Metaculus credits are OPEN - apply now" \
+              --body "The FutureEval participation form no longer says credit requests are closed: $FORM . Tell Claude: credits are open. @kaushik-srinivasan"
+          fi
+          echo "OPEN - issue raised."
