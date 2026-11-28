@@ -1,0 +1,31 @@
+name: Watch for ACX 2027 prediction contest
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 14 * * *" # daily
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Astral Codex Ten feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          feed=$(curl -sL --max-time 60 https://www.astralcodexten.com/feed)
+          if ! echo "$feed" | grep -q "<rss"; then echo "::error::feed did not load"; exit 1; fi
+          if echo "$feed" | grep -iE "<title>[^<]*(prediction|forecasting) contest[^<]*2027" >/dev/null; then
+            open=$(gh issue list --state open --search "ACX 2027 contest is OPEN in:title" --json number --jq length)
+            if [ "$open" = "0" ]; then
+              gh issue create --title "ACX 2027 contest is OPEN - enter now" \
+                --body "Astral Codex Ten has posted the 2027 prediction contest (https://www.astralcodexten.com). Tell Claude: ACX contest is open. @kaushik-srinivasan"
+            fi
+            echo "OPEN"
+          else
+            echo "Not announced yet."
+          fi
