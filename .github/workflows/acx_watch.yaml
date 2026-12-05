@@ -23,7 +23,7 @@ jobs:
             open=$(gh issue list --state open --search "ACX 2027 contest is OPEN in:title" --json number --jq length)
             if [ "$open" = "0" ]; then
               gh issue create --title "ACX 2027 contest is OPEN - enter now" \
-                --body "Astral Codex Ten has posted the 2027 prediction contest (https://www.astralcodexten.com). Tell Claude: ACX contest is open. @kaushik-srinivasan"
+                --body "Astral Codex Ten has posted the 2027 prediction contest (https://www.astralcodexten.com). Next step: enter the ACX contest. @kaushik-srinivasan"
             fi
             echo "OPEN"
           else

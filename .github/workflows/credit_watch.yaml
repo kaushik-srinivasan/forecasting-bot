@@ -28,6 +28,6 @@ jobs:
           open=$(gh issue list --state open --search "Metaculus credits are OPEN in:title" --json number --jq length)
           if [ "$open" = "0" ]; then
             gh issue create --title "Metaculus credits are OPEN - apply now" \
-              --body "The FutureEval participation form no longer says credit requests are closed: $FORM . Tell Claude: credits are open. @kaushik-srinivasan"
+              --body "The FutureEval participation form no longer says credit requests are closed: $FORM . Next step: request credits. @kaushik-srinivasan"
           fi
           echo "OPEN - issue raised."
