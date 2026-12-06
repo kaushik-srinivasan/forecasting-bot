@@ -3,7 +3,7 @@ name: Forecast on Metaculus Cup
 on:
   workflow_dispatch:
   schedule:
-    - cron: "37 */6 * * *" # every 6 hours
+    - cron: "7 */6 * * *" # every 6 hours
 
 
 # One group for the tournament AND Cup workflows: they share the spend ledger (Actions cache), so they
