@@ -16,6 +16,9 @@ Config via env (all optional):
   KAM_EXTREMIZE   log-odds multiplier for pooled binary forecasts (default 1.0)
   KAM_RESEARCH    comma-separated: claude_web, asknews (default: all available)
   KAM_SPEND_LOG   parquet path for the spend ledger (default logs/spend.parquet)
+  KAM_DAILY_CAP_USD  hard cap, default "off"; KAM_ALERT_ABS_USD (150) / KAM_ALERT_MULT (3) spike alert
+  KAM_ALERT_FILE  alert file written on a spend spike (default logs/ALERT.txt)
+  KAM_RESEARCH_MODEL / KAM_RESEARCH_EFFORT (high) / KAM_RESEARCH_SEARCHES (10)
 
 Run:  python kam_bot.py --mode test_questions --dry-run
 """
@@ -128,24 +131,28 @@ class SpendLedger(CustomLogger):
 LEDGER = SpendLedger()
 
 
-def spent_today_before_run() -> float:
-    """$ already spent today (UTC) according to the persistent ledger (local file or Actions cache)."""
+def _ledger_daily() -> "dict":
+    """{date: usd} from the persistent ledger (local parquet, or Actions cache-restored parquet)."""
     path = os.getenv("KAM_SPEND_LOG", "logs/spend.parquet")
     if not path or not os.path.exists(path):
-        return 0.0
+        return {}
     try:
         import pandas as pd
         df = pd.read_parquet(path)
-        today = datetime.now(timezone.utc).date()
-        ts = pd.to_datetime(df["ts"], utc=True)
-        return float(df.loc[ts.dt.date == today, "usd"].sum())
+        d = pd.to_datetime(df["ts"], utc=True).dt.date
+        return df.groupby(d)["usd"].sum().to_dict()
     except Exception as e:
-        logger.warning(f"could not read spend log for cap: {e}")
-        return 0.0
+        logger.warning(f"could not read spend log: {e}")
+        return {}
 
 
-DAILY_CAP = float(os.getenv("KAM_DAILY_CAP_USD") or "40")
-PRIOR_TODAY = spent_today_before_run()
+_DAILY = _ledger_daily()
+PRIOR_TODAY = float(_DAILY.get(datetime.now(timezone.utc).date(), 0.0))
+# Hard cap is OFF by default (Kaushik 2026-12-05: maximise accuracy). Set KAM_DAILY_CAP_USD to re-enable.
+_cap_env = (os.getenv("KAM_DAILY_CAP_USD") or "off").strip().lower()
+DAILY_CAP = float("inf") if _cap_env in ("", "off", "none", "0") else float(_cap_env)
+ALERT_ABS_USD = float(os.getenv("KAM_ALERT_ABS_USD") or "150")
+ALERT_MULT = float(os.getenv("KAM_ALERT_MULT") or "3")
 
 
 class SpendCapReached(RuntimeError):
@@ -156,8 +163,35 @@ def check_cap() -> None:
     spent = PRIOR_TODAY + LEDGER.total()
     if spent >= DAILY_CAP:
         raise SpendCapReached(f"daily spend cap ${DAILY_CAP:.0f} reached (${spent:.2f} today); skipping")
-litellm.callbacks = [LEDGER]
-litellm.drop_params = True  # new Claude models reject temperature/top_p
+
+
+def spend_alert() -> str | None:
+    """Alert-only spike guard (never halts): today's UTC spend > ALERT_MULT x trailing-7-day mean
+    or > ALERT_ABS_USD. Writes KAM_ALERT_FILE (workflow turns it into a GitHub issue)."""
+    from datetime import timedelta
+    today = datetime.now(timezone.utc).date()
+    spent = PRIOR_TODAY + LEDGER.total()
+    prev = [_DAILY.get(today - timedelta(days=k), 0.0) for k in range(1, 8)]
+    days_with_data = [v for v in prev if v > 0]
+    avg7 = sum(days_with_data) / len(days_with_data) if days_with_data else 0.0
+    reasons = []
+    if spent > ALERT_ABS_USD:
+        reasons.append(f"today ${spent:.2f} > ${ALERT_ABS_USD:.0f}/day")
+    if avg7 > 0 and spent > ALERT_MULT * avg7:
+        reasons.append(f"today ${spent:.2f} > {ALERT_MULT:g}x trailing-7d avg ${avg7:.2f}")
+    if not reasons:
+        return None
+    msg = (f"SPEND ALERT {today.isoformat()}: " + "; ".join(reasons)
+           + f". This run ${LEDGER.total():.2f}. Bot NOT halted (alert-only).")
+    logger.warning(msg)
+    path = os.getenv("KAM_ALERT_FILE", "logs/ALERT.txt")
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(msg + "\n")
+    except Exception as e:
+        logger.warning(f"could not write alert file: {e}")
+    return msg
 
 
 def _env_list(name: str, default: list[str]) -> list[str]:
@@ -205,7 +239,8 @@ def research_prompt(question: MetaculusQuestion) -> str:
     )
 
 
-async def claude_web_research(question: MetaculusQuestion, max_searches: int = 6) -> str:
+async def claude_web_research(question: MetaculusQuestion,
+                              max_searches: int = int(os.getenv("KAM_RESEARCH_SEARCHES") or "10")) -> str:
     import anthropic
 
     client = anthropic.AsyncAnthropic()
@@ -216,7 +251,7 @@ async def claude_web_research(question: MetaculusQuestion, max_searches: int = 6
             model=RESEARCH_MODEL,
             max_tokens=16000,
             system=RESEARCH_SYSTEM,
-            output_config={"effort": os.getenv("KAM_RESEARCH_EFFORT", "medium")},
+            output_config={"effort": os.getenv("KAM_RESEARCH_EFFORT") or "high"},
             tools=[{"type": "web_search_20260318", "name": "web_search", "max_uses": max_searches}],
             messages=msgs,
         )
@@ -380,7 +415,7 @@ if __name__ == "__main__":
     args = ap.parse_args()
     mode = args.mode
 
-    logger.info(f"daily cap ${DAILY_CAP:.0f}; already spent today ${PRIOR_TODAY:.2f}")
+    logger.info(f"daily cap {DAILY_CAP}; already spent today ${PRIOR_TODAY:.2f}")
     if PRIOR_TODAY >= DAILY_CAP:
         logger.warning("daily spend cap already reached - exiting without forecasting")
         raise SystemExit(0)
@@ -408,3 +443,4 @@ if __name__ == "__main__":
     bot.log_report_summary(reports)
     n_ok = sum(1 for r in reports if not isinstance(r, BaseException))
     LEDGER.flush(f"{mode}-{datetime.now(timezone.utc):%Y%m%dT%H%M}", n_ok)
+    spend_alert()

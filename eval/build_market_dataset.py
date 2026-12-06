@@ -1,23 +1,25 @@
 """Resolved binary prediction-market dataset (Polymarket + Manifold) -> eval/data/markets.parquet.
-Resumable: every API response is cached under eval/data/raw (override with KAM_RAW_CACHE). ~2 req/s."""
-import json, os, time, hashlib, random, pathlib, re, sys
+Resumable: every API response is cached under $KAM_RAW_CACHE (default <repo>/local/raw, gitignored). ~2 req/s."""
+import os, threading, json, time, hashlib, random, pathlib, re, sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import requests, pandas as pd
 ROOT = pathlib.Path(__file__).resolve().parent
-RAW = pathlib.Path(os.getenv('KAM_RAW_CACHE') or ROOT / 'data' / 'raw'); RAW.mkdir(parents=True, exist_ok=True)
+RAW = pathlib.Path(os.getenv('KAM_RAW_CACHE') or (pathlib.Path(__file__).resolve().parent.parent / 'local' / 'raw')); RAW.mkdir(parents=True, exist_ok=True)
 D = lambda s: datetime.fromisoformat(s).replace(tzinfo=timezone.utc)
 CREATED_MIN, RES_MIN, RES_MAX = D('2026-07-01'), D('2026-08-01'), D('2026-12-05')
 N_POLY, N_MANI, MAXGRP, SPORT_FRAC = 250, 150, 3, 0.15
-_last = [0.0]; random.seed(7)
+_last = [0.0]; _lock = threading.Lock(); random.seed(7)
 
 def get(url, params=None):
     key = hashlib.md5((url + json.dumps(params, sort_keys=True)).encode()).hexdigest()
     f = RAW / (key + '.json')
     if f.exists(): return json.loads(f.read_text(encoding='utf-8'))
     for i in range(6):
-        w = 0.5 - (time.time() - _last[0])
-        if w > 0: time.sleep(w)
-        _last[0] = time.time()
+        with _lock:
+            w = 0.5 - (time.time() - _last[0])
+            if w > 0: time.sleep(w)
+            _last[0] = time.time()
         try: r = requests.get(url, params=params, timeout=60)
         except requests.RequestException: time.sleep(2 ** i); continue
         if r.status_code == 429 or r.status_code >= 500: time.sleep(2 * 2 ** i); continue
@@ -110,14 +112,14 @@ def mani_row(c):
 
 def select(cands, rowfn, n, groupfn=lambda c: c['grp']):
     random.shuffle(cands); rows, g, sport = [], {}, 0
-    for c in cands:
+    with ThreadPoolExecutor(8) as ex: pre = list(ex.map(lambda c: (c, rowfn(c)), cands))  # cached, ~2 req/s overall
+    for c, r in pre:
         if len(rows) >= n: break
+        if r is None: continue
         k = groupfn(c)
         if g.get(k, 0) >= MAXGRP: continue
         is_sp = category(c['m'].get('question')) == 'sports'
         if is_sp and sport >= SPORT_FRAC * n: continue
-        r = rowfn(c)
-        if r is None: continue
         if rowfn is mani_row:
             k = c['grp']
             if g.get(k, 0) >= (10 if len(k) > 20 else MAXGRP): continue  # long key = creatorId fallback (no group)

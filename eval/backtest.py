@@ -70,9 +70,10 @@ async def one(client, sem, row, model, effort):
                            close=pd.Timestamp(row.close).strftime("%Y-%m-%d"))
     async with sem:
         try:
-            r = await client.messages.create(
-                model=model, max_tokens=32000, output_config={"effort": effort},
-                messages=[{"role": "user", "content": prompt}])
+            async with client.messages.stream(
+                    model=model, max_tokens=32000, output_config={"effort": effort},
+                    messages=[{"role": "user", "content": prompt}]) as st:
+                r = await st.get_final_message()
         except anthropic.APIError as e:
             return dict(qid=row.qid, model=model, effort=effort, p=None, usd=0.0, err=str(e)[:200])
     text = "".join(b.text for b in r.content if b.type == "text")
@@ -86,7 +87,9 @@ async def run(models: list[tuple[str, str]], n: int, samples: int, conc: int, se
     import anthropic
     df = pd.read_parquet(MARKETS)
     df["qid"] = df["source"].astype(str) + ":" + df["id"].astype(str)
-    df = df.sample(frac=1, random_state=seed).head(n)
+    df = df.sample(frac=1, random_state=seed)
+    frac = n / len(df)
+    df = df.groupby("source", group_keys=False).apply(lambda g: g.head(max(1, round(len(g) * frac))))
     done = pd.read_parquet(OUT) if os.path.exists(OUT) else pd.DataFrame(columns=["qid", "model", "effort", "sample"])
     client = anthropic.AsyncAnthropic(max_retries=4)
     sem = asyncio.Semaphore(conc)
@@ -101,9 +104,11 @@ async def run(models: list[tuple[str, str]], n: int, samples: int, conc: int, se
                 keys.append(s)
     print(f"{len(jobs)} calls to make")
     res = []
+    partial = OUT + ".partial.parquet"
     for i, coro in enumerate(asyncio.as_completed(jobs)):
         res.append(await coro)
-        if (i + 1) % 50 == 0:
+        if (i + 1) % 25 == 0:
+            pd.DataFrame(res).to_parquet(partial, index=False)
             print(f"  {i + 1}/{len(jobs)}  spend so far ${sum(r['usd'] for r in res):.2f}", flush=True)
     # sample index: number within (qid, model, effort) group
     new = pd.DataFrame(res)
@@ -116,6 +121,8 @@ async def run(models: list[tuple[str, str]], n: int, samples: int, conc: int, se
             new = new.drop(columns="off")
         out = pd.concat([done, new], ignore_index=True) if len(done) else new
         out.to_parquet(OUT, index=False)
+        if os.path.exists(partial):
+            os.remove(partial)
     print(f"run spend ${new['usd'].sum() if len(new) else 0:.2f}; failures {new['p'].isna().sum() if len(new) else 0}")
 
 
@@ -151,6 +158,17 @@ def score():
         rows.append((f"pool x{k}", *scores(1 / (1 + np.exp(-k * L)), y)))
     # blend with crowd (diagnostic only - live bot has no crowd for AIB questions)
     rows.append(("pool+crowd 50/50", *scores(1 / (1 + np.exp(-(0.5 * L + 0.5 * logit(crowd)))), y)))
+    # crowd blend: tune weight on half A, test on half B (and vice versa)
+    rng = np.random.default_rng(0)
+    idx = rng.permutation(len(y)); A, B = idx[: len(y) // 2], idx[len(y) // 2:]
+    lc = logit(crowd)
+    def blend(w, ii): return 1 / (1 + np.exp(-(w * lc[ii] + (1 - w) * L[ii])))
+    ws = np.linspace(0, 1, 21)
+    for tr, te, nm in [(A, B, "A->B"), (B, A, "B->A")]:
+        w = ws[np.argmin([scores(blend(w, tr), y[tr])[0] for w in ws])]
+        rows.append((f"blend w_crowd={w:.2f} tuned {nm} [test]", *scores(blend(w, te), y[te])))
+        rows.append((f"  crowd on same test half {nm}", *scores(crowd[te], y[te])))
+        rows.append((f"  pool on same test half {nm}", *scores(1 / (1 + np.exp(-L[te])), y[te])))
     out = pd.DataFrame(rows, columns=["arm", "brier", "mean_log"]).sort_values("brier")
     print(out.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
     # calibration of the pool

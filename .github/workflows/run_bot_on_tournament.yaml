@@ -11,6 +11,10 @@ concurrency:
   cancel-in-progress: false
 
 
+permissions:
+  contents: read
+  issues: write
+
 # Daily job to run the simple forecast bot
 jobs:
   forecast_job:
@@ -55,8 +59,19 @@ jobs:
           KAM_EXTRA_TOURNAMENTS: ${{ vars.KAM_EXTRA_TOURNAMENTS }}
           KAM_SPEND_LOG: logs/spend.parquet
           KAM_DAILY_CAP_USD: ${{ vars.KAM_DAILY_CAP_USD }}
+          KAM_ALERT_FILE: logs/ALERT.txt
           KAM_PARSER: ${{ vars.KAM_PARSER }}
           KAM_RESEARCH_MODEL: ${{ vars.KAM_RESEARCH_MODEL }}
+      - name: Spend spike alert -> GitHub issue (alert only, never halts)
+        if: always() && hashFiles('logs/ALERT.txt') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="SPEND ALERT $(date -u +%Y-%m-%d)"
+          body="$(cat logs/ALERT.txt) Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          num=$(gh issue list --repo "${{ github.repository }}" --state open --label spend-alert --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" --repo "${{ github.repository }}" --body "$body";
+          else gh issue create --repo "${{ github.repository }}" --title "$title" --label spend-alert --body "$body"; fi
       - name: Save spend ledger
         if: always()
         uses: actions/cache/save@v4

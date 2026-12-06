@@ -38,6 +38,10 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          KAM_PARSER: ${{ vars.KAM_PARSER }}
+          KAM_EFFORT: ${{ vars.KAM_EFFORT }}
+          KAM_RESEARCH_MODEL: ${{ vars.KAM_RESEARCH_MODEL }}
+          KAM_EXTREMIZE: ${{ vars.KAM_EXTREMIZE }}
           ASKNEWS_CLIENT_ID: ${{ secrets.ASKNEWS_CLIENT_ID }}
           ASKNEWS_SECRET: ${{ secrets.ASKNEWS_SECRET }}
           KAM_ENSEMBLE: ${{ vars.KAM_ENSEMBLE }}

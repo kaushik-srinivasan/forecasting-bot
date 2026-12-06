@@ -1,10 +1,10 @@
-# Local fallback runner for the Metaculus bot (Windows Task Scheduler, every 20 min).
-# Single-instance via lock file; logs to $env:KAM_LOCAL_DIR\logs (default: <repo>\local\logs). Keys come from .env / user env.
+# Local fallback runner for the Metaculus bot (Windows task QIM-MetacBot, every 20 min; DISABLED while Actions is primary).
+# Single-instance via lock file; logs to $env:KAM_LOCAL_DIR\logs (default: <repo>\local). Keys come from .env / user env.
 param([string]$Mode = "tournament")
 $ErrorActionPreference = "Continue"
-$repo = "C:\_workspace\metaculus-bot"
-$base = if ($env:KAM_LOCAL_DIR) { $env:KAM_LOCAL_DIR } else { Join-Path $repo "local" }
-$logDir = Join-Path $base "logs"
+$repo = Split-Path -Parent $PSScriptRoot
+$localDir = if ($env:KAM_LOCAL_DIR) { $env:KAM_LOCAL_DIR } else { Join-Path $repo "local" }
+$logDir = Join-Path $localDir "logs"
 $lock = Join-Path $logDir "run_$Mode.lock"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 if (Test-Path $lock) {
@@ -18,8 +18,9 @@ if ($freeMB -lt 2500) { Add-Content (Join-Path $logDir "skipped.log") "$(Get-Dat
 Set-Content $lock $PID
 try {
     $stamp = Get-Date -Format "yyyyMMdd_HHmm"
-    $env:KAM_SPEND_LOG = Join-Path $base "spend.parquet"
-    $env:KAM_REPORTS_DIR = Join-Path $base "reports"
+    $env:KAM_SPEND_LOG = Join-Path $localDir "spend.parquet"
+    $env:KAM_ALERT_FILE = Join-Path $localDir "ALERT.txt"
+    $env:KAM_REPORTS_DIR = Join-Path $localDir "reports"
     $env:PYTHONIOENCODING = "utf-8"
     Set-Location $repo
     $log = Join-Path $logDir "${Mode}_$stamp.log"

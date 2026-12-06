@@ -177,6 +177,7 @@ temp/
 
 logs/
 eval/data/
+local/
 
 # Local-only files (never commit)
 .claude/
@@ -185,4 +186,3 @@ eval/data/
 *.csv
 *.jsonl
 .env*
-local/
