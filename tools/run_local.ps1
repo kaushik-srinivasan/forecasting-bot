@@ -1,5 +1,5 @@
 # Local fallback runner for the Metaculus bot (Windows task QIM-MetacBot, every 20 min; DISABLED while Actions is primary).
-# Single-instance via lock file; logs to $env:KAM_LOCAL_DIR\logs (default: <repo>\local). Keys come from .env / user env.
+# Single-instance via lock file; logs to $env:KAM_LOCAL_DIR\logs (default <repo>\local, gitignored). Keys come from .env / user env.
 param([string]$Mode = "tournament")
 $ErrorActionPreference = "Continue"
 $repo = Split-Path -Parent $PSScriptRoot

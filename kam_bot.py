@@ -282,6 +282,27 @@ class KamBot(FallTemplateBot2026):
         self._research_sources = research
         self._extremize = extremize
         super().__init__(*args, **kwargs)
+        self._force_anthropic_llms()
+
+    @classmethod
+    def _llm_config_defaults(cls) -> dict:
+        # Never fall back to the framework/template defaults (openrouter/openai ids).
+        return {
+            "default": GeneralLlm(model=DEFAULT_ENSEMBLE[0]),
+            "summarizer": PARSER_MODEL,
+            "researcher": f"anthropic/{RESEARCH_MODEL}",
+            "parser": PARSER_MODEL,
+        }
+
+    def _force_anthropic_llms(self) -> None:
+        """Replace any non-Anthropic llm the framework merged in (any version) with our models."""
+        for purpose, llm in list(self._llms.items()):
+            name = llm.model if isinstance(llm, GeneralLlm) else str(llm)
+            if llm is None or name.startswith("anthropic/") or name.startswith("asknews"):
+                continue
+            repl = f"anthropic/{RESEARCH_MODEL}" if purpose in ("researcher", "default") else PARSER_MODEL
+            logger.info(f"overriding non-Anthropic llm for '{purpose}': {name} -> {repl}")
+            self._llms[purpose] = GeneralLlm(model=repl) if isinstance(llm, GeneralLlm) else repl
 
     def get_llm(self, purpose: str = "default", guarantee_type=None):
         if purpose == "default":
