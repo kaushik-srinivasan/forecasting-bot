@@ -5,9 +5,10 @@ on:
   schedule:
     - cron: "17,47 * * * *" # every 30 min, offset off the hour. Make sure to skip already-forecasted questions!
 
-# Add concurrency group to prevent parallel runs
+# One group for the tournament AND Cup workflows: they share the spend ledger (Actions cache), so they
+# never run at the same time. Note: a group keeps one pending run; a newer pending run replaces it.
 concurrency:
-  group: ${{ github.workflow }}
+  group: forecasting-bot-ledger
   cancel-in-progress: false
 
 

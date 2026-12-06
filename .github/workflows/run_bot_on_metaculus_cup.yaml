@@ -6,9 +6,10 @@ on:
     - cron: "37 */6 * * *" # every 6 hours
 
 
-# Add concurrency group to prevent parallel runs
+# One group for the tournament AND Cup workflows: they share the spend ledger (Actions cache), so they
+# never run at the same time. Note: a group keeps one pending run; a newer pending run replaces it.
 concurrency:
-  group: ${{ github.workflow }}
+  group: forecasting-bot-ledger
   cancel-in-progress: false
 
 
@@ -29,6 +30,12 @@ jobs:
           version: "0.13.1"
       - name: Install dependencies
         run: uv sync --locked
+      - name: Restore spend ledger (shared with the tournament runs)
+        uses: actions/cache/restore@v4
+        with:
+          path: logs/spend.parquet
+          key: spend-ledger-${{ github.run_id }}
+          restore-keys: spend-ledger-
       - name: Run bot
         run: |
           uv run python kam_bot.py --mode metaculus_cup
@@ -45,3 +52,11 @@ jobs:
           ASKNEWS_SECRET: ${{ secrets.ASKNEWS_SECRET }}
           KAM_ENSEMBLE: ${{ vars.KAM_ENSEMBLE }}
           KAM_SAMPLES: ${{ vars.KAM_SAMPLES }}
+          KAM_SPEND_LOG: logs/spend.parquet
+          KAM_DAILY_CAP_USD: ${{ vars.KAM_DAILY_CAP_USD }}
+      - name: Save spend ledger
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: logs/spend.parquet
+          key: spend-ledger-${{ github.run_id }}
