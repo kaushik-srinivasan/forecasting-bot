@@ -51,13 +51,9 @@ from main import FallTemplateBot2026
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-DEFAULT_ENSEMBLE = [
+DEFAULT_ENSEMBLE = [  # backtest 2026-12-06: Opus 5.5 beat Sonnet 5.5 (Brier .225 vs .246, n=100)
     "anthropic/claude-opus-5-5",
-    "anthropic/claude-sonnet-5-5",
-    "anthropic/claude-opus-5-5",
-    "anthropic/claude-sonnet-5-5",
-    "anthropic/claude-opus-5-5",
-]
+] * 5
 RESEARCH_MODEL = os.getenv("KAM_RESEARCH_MODEL", "claude-opus-5-5")
 PARSER_MODEL = os.getenv("KAM_PARSER", "anthropic/claude-haiku-5-5")
 
@@ -97,6 +93,9 @@ class SpendLedger(CustomLogger):
             u = getattr(response_obj, "usage", None)
             if u is None:
                 return
+            model = str(kwargs.get("model", "?"))
+            if "claude" not in model:
+                logger.error(f"NON-ANTHROPIC MODEL CALLED: {model}")
             cache_read = getattr(u, "cache_read_input_tokens", 0) or 0
             self.add(kwargs.get("model", "?"), (u.prompt_tokens or 0) - cache_read,
                      u.completion_tokens or 0, cache_read, purpose="litellm")
@@ -392,10 +391,10 @@ def build_bot(publish: bool) -> KamBot:
     available = []
     if _have("ANTHROPIC_API_KEY"):
         available.append("claude_web")
-    if _have("ASKNEWS_CLIENT_ID", "ASKNEWS_SECRET"):
+    if _have("ASKNEWS_API_KEY") or _have("ASKNEWS_CLIENT_ID", "ASKNEWS_SECRET"):
         available.append("asknews")
     research = _env_list("KAM_RESEARCH", available)
-    extremize = float(os.getenv("KAM_EXTREMIZE") or "1.0")
+    extremize = float(os.getenv("KAM_EXTREMIZE") or "0.9")  # backtest: mild shrink beat x1.0
     effort = os.getenv("KAM_EFFORT") or "high"
     logger.info(f"ensemble={ensemble} samples/model={samples} research={research} "
                 f"extremize={extremize} effort={effort}")

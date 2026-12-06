@@ -44,5 +44,6 @@ jobs:
           KAM_EXTREMIZE: ${{ vars.KAM_EXTREMIZE }}
           ASKNEWS_CLIENT_ID: ${{ secrets.ASKNEWS_CLIENT_ID }}
           ASKNEWS_SECRET: ${{ secrets.ASKNEWS_SECRET }}
+          ASKNEWS_API_KEY: ${{ secrets.ASKNEWS_API_KEY }}
           KAM_ENSEMBLE: ${{ vars.KAM_ENSEMBLE }}
           KAM_SAMPLES: ${{ vars.KAM_SAMPLES }}

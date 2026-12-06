@@ -1,0 +1,40 @@
+name: Weekly bot report
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 13 * * 0" # Sundays 13:00 UTC
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.1"
+      - run: uv sync --locked
+      - name: Restore spend ledger
+        uses: actions/cache/restore@v4
+        with:
+          path: logs/spend.parquet
+          key: spend-ledger-weekly-${{ github.run_id }}
+          restore-keys: spend-ledger-
+      - name: Build report
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          KAM_SPEND_LOG: logs/spend.parquet
+          KAM_FORWARD_LOG: logs/forward_scores.parquet
+        run: uv run python tools/weekly_report.py | tee report.md
+      - name: Open weekly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create --repo "${{ github.repository }}" --title "Weekly bot report $(date -u +%Y-%m-%d)" --body-file report.md
