@@ -2,6 +2,8 @@ name: Forecast on Metaculus Cup
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "37 */6 * * *" # every 6 hours
 
 
 # Add concurrency group to prevent parallel runs
