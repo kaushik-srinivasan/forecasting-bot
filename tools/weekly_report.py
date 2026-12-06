@@ -19,8 +19,9 @@ if os.path.exists(path):
     d["ts"] = pd.to_datetime(d["ts"], utc=True)
     wk = d[d.ts >= datetime.now(timezone.utc) - timedelta(days=7)]
     nq = wk[wk.purpose == "research"].shape[0]  # one research call per forecast question
-    out += [f"- Spend last 7d: ${wk.usd.sum():.2f} over ~{nq} questions "
-            f"(${wk.usd.sum() / max(nq, 1):.2f}/q); all-time ${d.usd.sum():.2f}",
+    research_usd = wk.loc[wk.purpose == "research", "usd"].sum()
+    out += [f"- Spend last 7d (all rows): ${wk.usd.sum():.2f} over ~{nq} questions "
+            f"(${wk.usd.sum() / max(nq, 1):.2f}/q); research ${research_usd:.2f}; all-time ${d.usd.sum():.2f}",
             "- By day: " + ", ".join(f"{k}: ${v:.2f}" for k, v in wk.groupby(wk.ts.dt.date).usd.sum().items()),
             "- By model: " + ", ".join(f"{k}: ${v:.2f}" for k, v in wk.groupby("model").usd.sum().items())]
 else:

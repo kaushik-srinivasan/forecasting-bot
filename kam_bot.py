@@ -114,11 +114,16 @@ class SpendLedger(CustomLogger):
                     f"per_q=${tot / max(n_questions, 1):.3f} by_model="
                     + ", ".join(f"{k}:${v:.3f}" for k, v in sorted(by_model.items())))
         path = os.getenv("KAM_SPEND_LOG", "logs/spend.parquet")
-        if not self.rows or not path:
+        if not path:
             return
         try:
             import pandas as pd
-            df = pd.DataFrame(self.rows).assign(run=run_label)
+            # zero-cost heartbeat row when nothing was forecast, so the ledger file always exists
+            # (keeps the Actions cache chain alive); appended to the restored ledger below.
+            rows = self.rows or [dict(ts=datetime.now(timezone.utc), model="-", purpose="heartbeat",
+                                      input_tokens=0, output_tokens=0, cache_read_tokens=0,
+                                      web_searches=0, usd=0.0)]
+            df = pd.DataFrame(rows).assign(run=run_label)
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
             if os.path.exists(path):
                 df = pd.concat([pd.read_parquet(path), df], ignore_index=True)
